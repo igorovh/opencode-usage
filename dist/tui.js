@@ -84,7 +84,7 @@ async function queryFixture(path, id) {
 }
 
 // src/options.ts
-var PROVIDER_IDS = ["codex", "claude", "glm", "opencode-go"];
+var PROVIDER_IDS = ["codex", "claude", "glm", "opencode-go", "antigravity"];
 var DEFAULT_REFRESH_MS = 60000;
 var MIN_REFRESH_MS = 15000;
 function bool(value, fallback) {
@@ -106,6 +106,7 @@ function parseOptions(raw) {
     goApiKey: text(input["goApiKey"]) ?? text(input["apiKey"]),
     goBaseUrl: text(input["goBaseUrl"]),
     claudeUserAgent: text(input["claudeUserAgent"]),
+    agyPath: text(input["agyPath"]),
     log: bool(input["log"], false)
   };
 }
@@ -396,6 +397,11 @@ function writeUsageLog(line) {
   writes = writes.then(() => append(entry)).catch(() => {});
 }
 
+// src/sources/antigravity.ts
+import { existsSync as existsSync2 } from "fs";
+import { homedir as homedir2 } from "os";
+import { join as join3 } from "path";
+
 // src/sources/http.ts
 class HttpError extends Error {
   status;
@@ -482,6 +488,101 @@ function errorResult(message, limitedUntil) {
 }
 function missingResult(message) {
   return { ok: false, kind: "missing", message };
+}
+
+// src/sources/antigravity.ts
+var CACHE_MS = 2 * 60000;
+var TIMEOUT_MS = 30000;
+var configuredPath;
+function setAgyPath(value) {
+  configuredPath = value?.trim() || undefined;
+}
+function windowLabel(window) {
+  if (window === "5h")
+    return "5h";
+  if (window === "weekly")
+    return "7d";
+  return;
+}
+function groupLabel(name, index) {
+  if (!name)
+    return `Group ${index + 1}`;
+  if (/^gemini/i.test(name))
+    return "Gemini";
+  if (/claude|gpt/i.test(name))
+    return "Claude & GPT";
+  return name;
+}
+function parseGroups(data) {
+  const groups = data.command?.data?.groups;
+  if (!Array.isArray(groups))
+    return [];
+  return groups.map((group, index) => {
+    const windows = [];
+    for (const bucket of group.buckets ?? []) {
+      const label = windowLabel(bucket.window);
+      const fraction = bucket.remaining_fraction;
+      if (!label || typeof fraction !== "number" || !Number.isFinite(fraction))
+        continue;
+      const ms = typeof bucket.reset_time === "string" ? Date.parse(bucket.reset_time) : Number.NaN;
+      windows.push({
+        label,
+        usedPct: clampPct(100 - fraction * 100),
+        resetsAt: Number.isFinite(ms) ? new Date(ms).toISOString() : undefined
+      });
+    }
+    return { label: groupLabel(group.name, index), active: index === 0, windows };
+  });
+}
+function resolveAgyPath() {
+  const candidates = [
+    configuredPath,
+    process.env["AGY_BIN"]?.trim(),
+    process.env["OPENCODE_AGY_PATH"]?.trim(),
+    Bun.which("agy") ?? undefined,
+    process.env["LOCALAPPDATA"] ? join3(process.env["LOCALAPPDATA"], "agy", "bin", "agy.exe") : undefined,
+    join3(homedir2(), ".local", "bin", "agy")
+  ];
+  return candidates.find((path) => !!path && existsSync2(path));
+}
+async function runAgyUsage(path) {
+  const child = Bun.spawn([path, "usage", "--json"], {
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "ignore",
+    windowsHide: true
+  });
+  const timer = setTimeout(() => child.kill(), TIMEOUT_MS);
+  try {
+    const [stdout, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+    return { code, stdout };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function queryAntigravity() {
+  const path = resolveAgyPath();
+  if (!path)
+    return missingResult("Antigravity CLI (agy) not found - install it or set agyPath.");
+  try {
+    const { code, stdout } = await runAgyUsage(path);
+    let data;
+    try {
+      data = JSON.parse(stdout);
+    } catch {
+      return errorResult(code === 0 ? "Antigravity: unreadable `agy usage` output." : "Antigravity: login required (run `agy`).");
+    }
+    if (data.status && data.status !== "SUCCESS") {
+      return errorResult(`Antigravity: ${data.response?.trim().slice(0, 80) || data.status}`);
+    }
+    const groups = parseGroups(data).filter((group) => group.windows.length > 0);
+    const primary = groups[0];
+    if (!primary)
+      return errorResult("Antigravity: no quota windows (API key or Enterprise sign-in?).");
+    return { ok: true, windows: [...primary.windows], accounts: groups, cacheUntil: Date.now() + CACHE_MS };
+  } catch (error) {
+    return errorResult(`Antigravity: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 // src/sources/claude.ts
@@ -642,7 +743,7 @@ async function queryClaude() {
 var USAGE_URL2 = "https://chatgpt.com/backend-api/wham/usage";
 var OPENAI_IDS = ["openai"];
 var USER_AGENT = "opencode-usage";
-function windowLabel(limitWindowSeconds) {
+function windowLabel2(limitWindowSeconds) {
   if (typeof limitWindowSeconds !== "number")
     return;
   if (limitWindowSeconds === 18000)
@@ -670,7 +771,7 @@ function parseWindows2(response) {
   for (const window of [response.rate_limit?.primary_window, response.rate_limit?.secondary_window]) {
     if (!window)
       continue;
-    const label = windowLabel(window.limit_window_seconds);
+    const label = windowLabel2(window.limit_window_seconds);
     const used = usedFromWindow(window);
     if (!label || used === undefined || seen.has(label))
       continue;
@@ -930,6 +1031,10 @@ var PROVIDERS = {
       apiKey: opts.goApiKey,
       baseUrl: opts.goBaseUrl
     })
+  },
+  antigravity: {
+    label: "Agy",
+    query: () => queryAntigravity()
   }
 };
 var LABEL_WIDTH = Math.max(...PROVIDER_IDS.map((id) => PROVIDERS[id].label.length));
@@ -1025,7 +1130,7 @@ function UsageCommands(props) {
           const limited = limitedCountdown(snap);
           const suffix = limited ? ` (limited ${limited})` : "";
           const accounts = accountsOf(snap);
-          if (snap.id === "claude" && accounts.length > 0) {
+          if (accounts.length > 1) {
             return accounts.map((account) => account.windows.length > 0 ? `${snap.label} ${account.label} ${windowsSummary(account.windows)}` : `${snap.label} ${account.label}: ${shortStatus(account.message)}`);
           }
           return [`${snap.label} ${summary(snap)}${suffix}`];
@@ -1208,13 +1313,18 @@ function ClaudeAccountRows(props) {
           })
         });
       }
-    }), (() => {
-      var _el$12 = _$createElement("text");
-      _$setProp(_el$12, "wrapMode", "none");
-      _$insert(_el$12, () => `${" ".repeat(LABEL_WIDTH + 4)}${account.label}`);
-      _$effect((_$p) => _$setProp(_el$12, "fg", theme.text.muted, _$p));
-      return _el$12;
-    })()]
+    }), _$createComponent(Show, {
+      get when() {
+        return accountsOf(props.snapshot).length > 1;
+      },
+      get children() {
+        var _el$12 = _$createElement("text");
+        _$setProp(_el$12, "wrapMode", "none");
+        _$insert(_el$12, () => `${" ".repeat(LABEL_WIDTH + 4)}${account.label}`);
+        _$effect((_$p) => _$setProp(_el$12, "fg", theme.text.muted, _$p));
+        return _el$12;
+      }
+    })]
   });
 }
 function SidebarCard(props) {
@@ -1292,6 +1402,7 @@ var tui_default = Plugin.define({
     const instanceId = Math.random().toString(36).slice(2, 8);
     setUsageLog(options.log);
     setClaudeUserAgent(options.claudeUserAgent);
+    setAgyPath(options.agyPath);
     setCredentialLister(async () => (await context.client.credential.list()).map((entry) => ({
       id: entry.id,
       integrationID: entry.integrationID,
@@ -1334,7 +1445,7 @@ var tui_default = Plugin.define({
           });
           return;
         }
-        if (id === "claude" && !opts?.force && (before.cacheUntil ?? 0) > now0) {
+        if (!opts?.force && (before.cacheUntil ?? 0) > now0) {
           writeUsageLog({
             event: "skip",
             instance: instanceId,

@@ -1,7 +1,7 @@
 # opencode-usage
 
 A plugin for the [OpenCode](https://opencode.ai) TUI (v2) that shows how much of your **Codex**, **Claude**,
-**GLM Coding Plan** and **OpenCode Go** quota is left: a card in the session sidebar, a one-liner in the prompt
+**GLM Coding Plan**, **OpenCode Go** and **Antigravity** quota is left: a card in the session sidebar, a one-liner in the prompt
 footer and on the home screen, and a `/usage` command.
 
 > Supports OpenCode V2 only, 2.2.5 or newer. V1 is not supported.
@@ -19,8 +19,10 @@ with two Claude accounts once a session is open. All numbers are made up.
   until it resets. Bars turn yellow at 50% and red at 20% remaining.
 - **Prompt footer and home screen line** with the 5-hour window of every provider, e.g. `Codex 82% / Claude 64%`.
 - **`/usage`** (slash command and palette) refreshes everything and shows a summary toast.
-- **Several Claude accounts.** Every Claude account connected in OpenCode gets its own rows and a masked email.
-  With the Claude Agent integration connected, the plugin shows the Claude Code login instead.
+- **Several Claude accounts.** With more than one Claude account connected in OpenCode, each gets its own rows
+  and a masked email; a single account shows no email. With the Claude Agent integration connected, the plugin
+  shows the Claude Code login instead.
+- **Antigravity quota groups.** Gemini and Claude & GPT models each get their own `5h` and `7d` rows.
 - **Only what you use.** Providers without credentials are hidden; you can switch off the rest in the options.
 - **Gentle on the APIs.** Rate limits (`429`) start a cooldown that is shared by every open TUI window, and
   a transient error keeps the last good numbers on screen. Claude is fetched after each turn and otherwise
@@ -37,6 +39,7 @@ with two Claude accounts once a session is open. All numbers are made up.
 | Claude | Claude accounts connected in OpenCode by an Anthropic auth plugin, or the Claude Code login when the Claude Agent integration is connected (`~/.claude/.credentials.json`, the macOS Keychain, `CLAUDE_CONFIG_DIR` respected). Needs a Pro or Max subscription. |
 | GLM Coding Plan | Z.AI or Zhipu Coding Plan connected in OpenCode, or `ZAI_API_KEY` / `ZHIPU_API_KEY` |
 | OpenCode Go | The `goApiKey` option, `OPENCODE_API_KEY`, or an OpenCode API key connected in OpenCode |
+| Antigravity | The Antigravity CLI (`agy` 1.5.22 or newer) signed in with a Google account. Found through the `agyPath` option, `AGY_BIN`, `OPENCODE_AGY_PATH`, `PATH`, or the installer's default location |
 
 ## Install
 
@@ -84,7 +87,7 @@ the TUI.
 
 | Option | Default | Description |
 |---|---|---|
-| `providers` | all `true` | Turn providers off, e.g. `{ "codex": false }`. Ids: `codex`, `claude`, `glm`, `opencode-go`. |
+| `providers` | all `true` | Turn providers off, e.g. `{ "codex": false }`. Ids: `codex`, `claude`, `glm`, `opencode-go`, `antigravity`. |
 | `sidebar` | `true` | Show the sidebar card |
 | `footer` | `true` | Show the prompt footer line |
 | `home` | `true` | Show the home screen line |
@@ -92,6 +95,7 @@ the TUI.
 | `goApiKey` | auto | OpenCode Go API key (`apiKey` works too) |
 | `goBaseUrl` | `https://opencode.ai/zen/go` | OpenCode Go API base; must be `https` except for localhost |
 | `claudeUserAgent` | `claude-code/2.1.0` | User agent sent to the Claude usage endpoint |
+| `agyPath` | auto | Path to the `agy` binary |
 | `log` | `false` | Write a JSONL log of every API call to `<data>/log/usage-plugin.log` (1 MB, then rotated) |
 
 ## How it works
@@ -105,6 +109,9 @@ sends each token only to its own provider:
 | Claude | `api.anthropic.com/api/oauth/usage` |
 | GLM | `api.z.ai` or `bigmodel.cn` `/api/monitor/usage/quota/limit` (picked from where the key was found) |
 | OpenCode Go | `opencode.ai/zen/go/v1/usage` |
+
+Antigravity is read by running `agy usage --json`, at most every 2 minutes unless you run `/usage`. The plugin
+never reads agy's login and calls no Google endpoint itself.
 
 None of these endpoints are documented, so they can change without notice. The Claude endpoint throttles
 unknown clients, which is why the default user agent looks like Claude Code.

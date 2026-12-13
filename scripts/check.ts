@@ -2,10 +2,11 @@
  * Standalone smoke test for the data sources - run with:
  *   bun scripts/check.ts [--json]
  *
- * Prints usage for Codex / Claude / GLM / OpenCode Go based on local credentials.
+ * Prints usage for Codex / Claude / GLM / OpenCode Go / Antigravity based on local credentials.
  * Never prints tokens.
  */
 
+import { queryAntigravity } from "../src/sources/antigravity";
 import { queryClaude } from "../src/sources/claude";
 import { queryCodex } from "../src/sources/codex";
 import { queryGlm } from "../src/sources/glm";
@@ -14,8 +15,14 @@ import { renderBar, shortStatus } from "../src/format";
 
 const asJson = process.argv.includes("--json");
 
-const results = await Promise.allSettled([queryCodex(), queryClaude(), queryGlm(), queryOpencodeGo()]);
-const names = ["Codex", "Claude", "GLM", "Go"] as const;
+const results = await Promise.allSettled([
+  queryCodex(),
+  queryClaude(),
+  queryGlm(),
+  queryOpencodeGo(),
+  queryAntigravity(),
+]);
+const names = ["Codex", "Claude", "GLM", "Go", "Agy"] as const;
 
 for (const [index, settled] of results.entries()) {
   const name = names[index]!;
