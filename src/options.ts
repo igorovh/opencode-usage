@@ -1,6 +1,6 @@
 import type { ProviderId } from "./sources/types";
 
-export const PROVIDER_IDS = ["codex", "claude", "glm", "opencode-go"] as const satisfies readonly ProviderId[];
+export const PROVIDER_IDS = ["codex", "claude", "glm", "opencode-go", "antigravity"] as const satisfies readonly ProviderId[];
 
 export const DEFAULT_REFRESH_MS = 60_000;
 export const MIN_REFRESH_MS = 15_000;
@@ -14,6 +14,7 @@ export interface UsageOptions {
   goApiKey?: string;
   goBaseUrl?: string;
   claudeUserAgent?: string;
+  agyPath?: string;
   log: boolean;
 }
 
@@ -48,6 +49,7 @@ export function parseOptions(raw: unknown): UsageOptions {
     goApiKey: text(input["goApiKey"]) ?? text(input["apiKey"]),
     goBaseUrl: text(input["goBaseUrl"]),
     claudeUserAgent: text(input["claudeUserAgent"]),
+    agyPath: text(input["agyPath"]),
     log: bool(input["log"], false),
   };
 }

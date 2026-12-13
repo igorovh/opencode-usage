@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parseGroups as parseAgy } from "../src/sources/antigravity";
 import { maskEmail, parseWindows as parseClaude } from "../src/sources/claude";
 import { parseWindows as parseCodex } from "../src/sources/codex";
 import { parseWindows as parseGlm } from "../src/sources/glm";
@@ -70,6 +71,36 @@ describe("OpenCode Go", () => {
     expect(resolveBaseUrl("https://example.com/go/")).toBe("https://example.com/go");
     expect(resolveBaseUrl("http://127.0.0.1:3000")).toBe("http://127.0.0.1:3000");
     expect(() => resolveBaseUrl("http://example.com")).toThrow();
+  });
+});
+
+describe("Antigravity", () => {
+  test("turns `agy usage --json` groups into windows of used quota", () => {
+    const groups = parseAgy({
+      status: "SUCCESS",
+      command: {
+        data: {
+          groups: [
+            {
+              name: "Gemini Models",
+              buckets: [
+                { window: "weekly", remaining_fraction: 0.75, reset_time: "2026-12-20T02:06:22Z" },
+                { window: "5h", remaining_fraction: 0.1, reset_time: "2026-12-13T07:06:22Z" },
+              ],
+            },
+            { name: "Claude and GPT models", buckets: [{ window: "5h", remaining_fraction: 1 }, { window: "daily" }] },
+          ],
+        },
+      },
+    });
+    expect(groups.map((g) => g.label)).toEqual(["Gemini", "Claude & GPT"]);
+    expect(groups[0]!.windows.map((w) => [w.label, w.usedPct])).toEqual([["7d", 25], ["5h", 90]]);
+    expect(groups[0]!.windows[0]!.resetsAt).toBe("2026-12-20T02:06:22.000Z");
+    expect(groups[1]!.windows).toEqual([{ label: "5h", usedPct: 0, resetsAt: undefined }]);
+  });
+
+  test("returns no groups when the output has none", () => {
+    expect(parseAgy({ status: "SUCCESS" })).toEqual([]);
   });
 });
 

@@ -1,6 +1,6 @@
 /** Shared types for usage sources. All run inside the TUI (Bun) process. */
 
-export type ProviderId = "codex" | "claude" | "glm" | "opencode-go";
+export type ProviderId = "codex" | "claude" | "glm" | "opencode-go" | "antigravity";
 
 /** One measured quota window (e.g. the rolling 5-hour window or the weekly cap). */
 export interface UsageWindow {
@@ -12,7 +12,7 @@ export interface UsageWindow {
   resetsAt?: string;
 }
 
-/** One connected Claude account (multi-account via the OpenCode credential store). */
+/** One connected Claude account, or one Antigravity quota group (Gemini, Claude & GPT). */
 export interface ClaudeAccountUsage {
   /** Masked account email or a fallback label, e.g. "jo***@example.com". */
   label: string;

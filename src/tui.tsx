@@ -19,6 +19,7 @@ import { fixturePath, queryFixture } from "./fixture";
 import { PROVIDER_IDS, parseOptions, type UsageOptions } from "./options";
 import { setCredentialLister, type StoredCredential } from "./sources/auth";
 import { writeUsageLog, setUsageLog } from "./sources/log";
+import { queryAntigravity, setAgyPath } from "./sources/antigravity";
 import { queryClaude, setClaudeUserAgent } from "./sources/claude";
 import { queryCodex } from "./sources/codex";
 import { queryGlm } from "./sources/glm";
@@ -53,6 +54,7 @@ const PROVIDERS: Record<ProviderId, { label: string; query: (opts: UsageOptions)
     label: "Go",
     query: (opts) => queryOpencodeGo({ apiKey: opts.goApiKey, baseUrl: opts.goBaseUrl }),
   },
+  antigravity: { label: "Agy", query: () => queryAntigravity() },
 };
 
 /** Fixed label column width (from the full registry) so the 5h/7d bars
@@ -174,9 +176,9 @@ function UsageCommands(props: {
               const snap = snapOf(props.state, id);
               const limited = limitedCountdown(snap);
               const suffix = limited ? ` (limited ${limited})` : "";
-              // Claude: one line per connected account.
+              // One line per Claude account or Antigravity group; a lone account needs no label.
               const accounts = accountsOf(snap);
-              if (snap.id === "claude" && accounts.length > 0) {
+              if (accounts.length > 1) {
                 return accounts.map((account) =>
                   account.windows.length > 0
                     ? `${snap.label} ${account.label} ${windowsSummary(account.windows)}`
@@ -287,7 +289,7 @@ function ProviderWindowRows(props: { ctx: TuiContext; snapshot: ProviderSnapshot
   );
 }
 
-/** Per-account rows for Claude: windows per account, masked email underneath. */
+/** Rows per Claude account or Antigravity group, its label underneath unless there is only one. */
 function ClaudeAccountRows(props: { ctx: TuiContext; snapshot: ProviderSnapshot }) {
   const theme = props.ctx.theme;
   return (
@@ -324,9 +326,11 @@ function ClaudeAccountRows(props: { ctx: TuiContext; snapshot: ProviderSnapshot 
               )}
             </For>
           </Show>
-          <text fg={theme.text.muted} wrapMode="none">
-            {`${" ".repeat(LABEL_WIDTH + 4)}${account.label}`}
-          </text>
+          <Show when={accountsOf(props.snapshot).length > 1}>
+            <text fg={theme.text.muted} wrapMode="none">
+              {`${" ".repeat(LABEL_WIDTH + 4)}${account.label}`}
+            </text>
+          </Show>
         </>
       )}
     </For>
@@ -388,6 +392,7 @@ export default Plugin.define({
 
     setUsageLog(options.log);
     setClaudeUserAgent(options.claudeUserAgent);
+    setAgyPath(options.agyPath);
     setCredentialLister(async () =>
       (await context.client.credential.list()).map(
         (entry): StoredCredential => ({
@@ -442,9 +447,9 @@ export default Plugin.define({
             });
             return;
           }
-          // Claude: the timer tick is a no-op while the persisted cache
-          // window (idle ramp, 2..15 min) is fresh; turns and /usage force.
-          if (id === "claude" && !opts?.force && (before.cacheUntil ?? 0) > now0) {
+          // A timer tick is a no-op while the persisted cache window is fresh
+          // (Claude idle ramp, Antigravity CLI cache); /usage forces a fetch.
+          if (!opts?.force && (before.cacheUntil ?? 0) > now0) {
             void writeUsageLog({
               event: "skip",
               instance: instanceId,
