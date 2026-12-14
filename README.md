@@ -50,7 +50,7 @@ Install the plugin from GitHub with the OpenCode CLI. Pin a release tag, so the 
 `opencode plugin update` can tell when a new version is out:
 
 ```sh
-opencode plugin add github:igorovh/opencode-usage#v0.5.0
+opencode plugin add github:igorovh/opencode-usage#v0.5.1
 ```
 
 This adds the plugin to the `plugins` array in `~/.config/opencode/cli.json`. Restart the TUI and the card
@@ -63,7 +63,7 @@ The agent's tool runs in the OpenCode server, so the plugin must also be in the 
 
 ```jsonc
 {
-  "plugins": ["github:igorovh/opencode-usage#v0.5.0"]
+  "plugins": ["github:igorovh/opencode-usage#v0.5.1"]
 }
 ```
 
@@ -93,7 +93,7 @@ the TUI.
 {
   "plugins": [
     {
-      "package": "github:igorovh/opencode-usage#v0.5.0",
+      "package": "github:igorovh/opencode-usage#v0.5.1",
       "options": {
         "providers": { "glm": false, "opencode-go": false },
         "footer": false
