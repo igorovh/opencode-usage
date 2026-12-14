@@ -91,11 +91,12 @@ function windowText(window, now) {
   const reset = formatReset(window.resetsAt, now);
   return `${WINDOW_NAMES[window.label] ?? window.label} ${left}% left${reset ? `, resets in ${reset}` : ""}`;
 }
+var WINDOW_ORDER = { "5h": 0, "7d": 1, "30d": 2, "1m": 2 };
 function windowsText(windows, now) {
-  return windows.map((window) => windowText(window, now)).join("; ");
+  return [...windows].sort((a, b) => (WINDOW_ORDER[a.label] ?? 9) - (WINDOW_ORDER[b.label] ?? 9)).map((window) => windowText(window, now)).join("; ");
 }
-function accountText(account, now) {
-  const name = `${account.label}${account.active ? " (active)" : ""}`;
+function accountText(account, now, showActive) {
+  const name = `${account.label}${showActive && account.active ? " (active)" : ""}`;
   return account.windows.length > 0 ? `  - ${name}: ${windowsText(account.windows, now)}` : `  - ${name}: ${account.message ?? "no data"}`;
 }
 function providerText(snapshot, now) {
@@ -109,7 +110,7 @@ function providerText(snapshot, now) {
     return `- ${NAMES[snapshot.id]}: not connected`;
   const name = `${NAMES[snapshot.id]}${state.plan ? ` ${state.plan}` : ""}`;
   if (state.accounts && state.accounts.length > 1)
-    return [`- ${name}${age}:${limited}`, ...state.accounts.map((account) => accountText(account, now))].join(`
+    return [`- ${name}${age}:${limited}`, ...state.accounts.map((account) => accountText(account, now, snapshot.id === "claude"))].join(`
 `);
   return `- ${name}: ${windowsText(state.windows, now) || "no quota windows"}${age}${limited}`;
 }
@@ -149,34 +150,31 @@ var UsageRpc = Rpc.define({
 // src/index.ts
 var FRESH_MS = 60000;
 var REFRESH_WAIT_MS = 8000;
+var REFRESH_POLL_MS = 250;
 var src_default = Plugin.define({
   id: "usage",
   async setup(ctx) {
-    let report = await ctx.storage.get("report").catch(() => {
+    const read = () => ctx.storage.get("report").catch(() => {
       return;
     });
-    const waiting = new Set;
     const rpc = await ctx.rpc.register(UsageRpc, {
       report: async (input) => {
-        report = { providers: input.providers, receivedAt: Date.now() };
-        for (const resolve of waiting)
-          resolve();
-        waiting.clear();
-        await ctx.storage.set("report", JSON.parse(JSON.stringify(report))).catch(() => {});
+        const report = { providers: input.providers, receivedAt: Date.now() };
+        await ctx.storage.set("report", JSON.parse(JSON.stringify(report)));
         return {};
       }
     });
-    const nextReport = () => new Promise((resolve) => {
-      const done = () => {
-        clearTimeout(timer);
-        resolve();
-      };
-      const timer = setTimeout(() => {
-        waiting.delete(done);
-        resolve();
-      }, REFRESH_WAIT_MS);
-      waiting.add(done);
-    });
+    const refreshed = async () => {
+      const asked = Date.now();
+      await rpc.events.emit("refresh", {});
+      while (Date.now() - asked < REFRESH_WAIT_MS) {
+        await Bun.sleep(REFRESH_POLL_MS);
+        const report = await read();
+        if (report && report.receivedAt >= asked)
+          return report;
+      }
+      return read();
+    };
     await ctx.tool.transform((editor) => {
       editor.namespace({ name: "usage", description: "Subscription usage limits of the user's AI providers" });
       editor.add({
@@ -190,11 +188,8 @@ var src_default = Plugin.define({
         input: { type: "object", properties: {}, additionalProperties: false },
         options: { namespace: "usage" },
         execute: async () => {
-          if (!report || Date.now() - report.receivedAt > FRESH_MS) {
-            const next = nextReport();
-            await rpc.events.emit("refresh", {});
-            await next;
-          }
+          const stored = await read();
+          const report = stored && Date.now() - stored.receivedAt <= FRESH_MS ? stored : await refreshed();
           return { content: report ? formatForAgent(report.providers) : NO_DATA };
         }
       });
