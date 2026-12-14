@@ -16,35 +16,34 @@ interface Report {
 const FRESH_MS = 60_000;
 /** How long the tool waits for the TUI to answer a refresh; with no TUI open it returns what it has. */
 const REFRESH_WAIT_MS = 8_000;
+const REFRESH_POLL_MS = 250;
 
 export default Plugin.define({
   id: "usage",
   async setup(ctx) {
-    let report = (await ctx.storage.get("report").catch(() => undefined)) as Report | undefined;
-    const waiting = new Set<() => void>();
+    // Each directory gets its own plugin instance and the TUI reports to the server's own directory,
+    // but plugin storage is shared by all of them, so the report lives there.
+    const read = () => ctx.storage.get("report").catch(() => undefined) as Promise<Report | undefined>;
 
     const rpc = await ctx.rpc.register(UsageRpc, {
       report: async (input) => {
-        report = { providers: (input as { providers: ReportedProviders }).providers, receivedAt: Date.now() };
-        for (const resolve of waiting) resolve();
-        waiting.clear();
-        await ctx.storage.set("report", JSON.parse(JSON.stringify(report))).catch(() => {});
+        const report = { providers: (input as { providers: ReportedProviders }).providers, receivedAt: Date.now() };
+        await ctx.storage.set("report", JSON.parse(JSON.stringify(report)));
         return {};
       },
     });
 
-    const nextReport = () =>
-      new Promise<void>((resolve) => {
-        const done = () => {
-          clearTimeout(timer);
-          resolve();
-        };
-        const timer = setTimeout(() => {
-          waiting.delete(done);
-          resolve();
-        }, REFRESH_WAIT_MS);
-        waiting.add(done);
-      });
+    /** Asks every open TUI to refresh, then waits for a report newer than the request. */
+    const refreshed = async (): Promise<Report | undefined> => {
+      const asked = Date.now();
+      await rpc.events.emit("refresh", {});
+      while (Date.now() - asked < REFRESH_WAIT_MS) {
+        await Bun.sleep(REFRESH_POLL_MS);
+        const report = await read();
+        if (report && report.receivedAt >= asked) return report;
+      }
+      return read();
+    };
 
     await ctx.tool.transform((editor) => {
       editor.namespace({ name: "usage", description: "Subscription usage limits of the user's AI providers" });
@@ -59,11 +58,8 @@ export default Plugin.define({
         input: { type: "object", properties: {}, additionalProperties: false },
         options: { namespace: "usage" },
         execute: async () => {
-          if (!report || Date.now() - report.receivedAt > FRESH_MS) {
-            const next = nextReport();
-            await rpc.events.emit("refresh", {});
-            await next;
-          }
+          const stored = await read();
+          const report = stored && Date.now() - stored.receivedAt <= FRESH_MS ? stored : await refreshed();
           return { content: report ? formatForAgent(report.providers) : NO_DATA };
         },
       });

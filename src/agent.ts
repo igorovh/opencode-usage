@@ -24,12 +24,17 @@ function windowText(window: UsageWindow, now: number): string {
   return `${WINDOW_NAMES[window.label] ?? window.label} ${left}% left${reset ? `, resets in ${reset}` : ""}`;
 }
 
+const WINDOW_ORDER: Record<string, number> = { "5h": 0, "7d": 1, "30d": 2, "1m": 2 };
+
 function windowsText(windows: readonly UsageWindow[], now: number): string {
-  return windows.map((window) => windowText(window, now)).join("; ");
+  return [...windows]
+    .sort((a, b) => (WINDOW_ORDER[a.label] ?? 9) - (WINDOW_ORDER[b.label] ?? 9))
+    .map((window) => windowText(window, now))
+    .join("; ");
 }
 
-function accountText(account: ClaudeAccountUsage, now: number): string {
-  const name = `${account.label}${account.active ? " (active)" : ""}`;
+function accountText(account: ClaudeAccountUsage, now: number, showActive: boolean): string {
+  const name = `${account.label}${showActive && account.active ? " (active)" : ""}`;
   return account.windows.length > 0
     ? `  - ${name}: ${windowsText(account.windows, now)}`
     : `  - ${name}: ${account.message ?? "no data"}`;
@@ -48,7 +53,7 @@ function providerText(snapshot: ProviderSnapshot, now: number): string {
   const name = `${NAMES[snapshot.id]}${state.plan ? ` ${state.plan}` : ""}`;
   // Claude accounts and Antigravity groups; one account needs no label.
   if (state.accounts && state.accounts.length > 1)
-    return [`- ${name}${age}:${limited}`, ...state.accounts.map((account) => accountText(account, now))].join("\n");
+    return [`- ${name}${age}:${limited}`, ...state.accounts.map((account) => accountText(account, now, snapshot.id === "claude"))].join("\n");
   return `- ${name}: ${windowsText(state.windows, now) || "no quota windows"}${age}${limited}`;
 }
 
