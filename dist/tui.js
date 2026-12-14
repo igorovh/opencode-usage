@@ -1008,6 +1008,25 @@ async function queryOpencodeGo(overrides = {}) {
   }
 }
 
+// src/rpc.ts
+import { Rpc } from "@opencode/plugin/rpc";
+var UsageRpc = Rpc.define({
+  id: "usage",
+  methods: {
+    report: {
+      input: {
+        type: "object",
+        properties: { providers: { type: "object" } },
+        required: ["providers"]
+      },
+      output: { type: "object", properties: {} }
+    }
+  },
+  events: {
+    refresh: { schema: { type: "object", properties: {} } }
+  }
+});
+
 // src/tui.tsx
 var STALE_OK_MS = 10 * 60000;
 var CLAUDE_BASE_INTERVAL_MS = 2 * 60000;
@@ -1423,14 +1442,20 @@ var tui_default = Plugin.define({
         draft.providers[id] ??= initialSnapshot(id);
       }
     });
+    const api = context.client.rpc(UsageRpc);
+    const report = () => api.report({
+      providers: JSON.parse(JSON.stringify(Object.fromEntries(PROVIDER_IDS.filter(enabled).map((id) => [id, snapOf(state, id)]))))
+    }).catch(() => {});
     let inFlight;
     let claudeRampMs = CLAUDE_BASE_INTERVAL_MS;
     const refresh = (opts) => {
       inFlight ??= runRefresh(opts).finally(() => {
         inFlight = undefined;
+        report();
       });
       return inFlight;
     };
+    const stopRefreshRequests = api.events.on("refresh", () => void refresh());
     const runRefresh = async (opts) => {
       await Promise.all(PROVIDER_IDS.filter(enabled).map(async (id) => {
         const before = snapOf(state, id);
@@ -1586,6 +1611,7 @@ var tui_default = Plugin.define({
       clearInterval(timer);
       clearTimeout(initialTimer);
       stopExecutionListener();
+      stopRefreshRequests();
       setCredentialLister(undefined);
       for (const unregister of unregisterSlots)
         unregister();

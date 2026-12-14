@@ -2,7 +2,7 @@
 
 A plugin for the [OpenCode](https://opencode.ai) TUI (v2) that shows how much of your **Codex**, **Claude**,
 **GLM Coding Plan**, **OpenCode Go** and **Antigravity** quota is left: a card in the session sidebar, a one-liner in the prompt
-footer and on the home screen, and a `/usage` command.
+footer and on the home screen, a `/usage` command, and a `usage_check` tool for the agent.
 
 > Supports OpenCode V2 only, 2.2.5 or newer. V1 is not supported.
 
@@ -19,6 +19,9 @@ with two Claude accounts once a session is open. All numbers are made up.
   until it resets. Bars turn yellow at 50% and red at 20% remaining.
 - **Prompt footer and home screen line** with the 5-hour window of every provider, e.g. `Codex 82% / Claude 64%`.
 - **`/usage`** (slash command and palette) refreshes everything and shows a summary toast.
+- **`usage_check` tool for the agent.** The agent can check how much quota is left in each window, per Claude
+  account, and when it resets, for example before long work or to pick an account with quota left. Needs the
+  plugin in `opencode.jsonc`, see [Install](#install).
 - **Several Claude accounts.** With more than one Claude account connected in OpenCode, each gets its own rows
   and a masked email; a single account shows no email. With the Claude Agent integration connected, the plugin
   shows the Claude Code login instead.
@@ -52,6 +55,21 @@ opencode plugin add github:igorovh/opencode-usage#v0.4.0
 
 This adds the plugin to the `plugins` array in `~/.config/opencode/cli.json`. Restart the TUI and the card
 appears in the session sidebar.
+
+### The `usage_check` tool
+
+The agent's tool runs in the OpenCode server, so the plugin must also be in the `plugins` array of
+`~/.config/opencode/opencode.jsonc`:
+
+```jsonc
+{
+  "plugins": ["github:igorovh/opencode-usage#v0.4.0"]
+}
+```
+
+Use the same string as in `cli.json`. OpenCode loads the TUI part only once, and the TUI part keeps its options
+from `cli.json`. The tool returns what the TUI last fetched and asks the TUI to refresh numbers older than a
+minute; with no TUI open it returns the last numbers it got.
 
 Update or remove it later:
 
@@ -100,7 +118,7 @@ the TUI.
 
 ## How it works
 
-The plugin runs only in the TUI. It reads credentials through OpenCode's credential API, never writes them, and
+The usage is fetched in the TUI. It reads credentials through OpenCode's credential API, never writes them, and
 sends each token only to its own provider:
 
 | Provider | Endpoint |
@@ -117,9 +135,10 @@ None of these endpoints are documented, so they can change without notice. The C
 unknown clients, which is why the default user agent looks like Claude Code.
 
 The last numbers and any rate-limit cooldown are kept in the plugin's storage, so they survive restarts and are
-shared between TUI windows.
+shared between TUI windows. After each refresh the TUI sends the numbers to the plugin's server part over
+OpenCode's plugin RPC, and `usage_check` reads them from there. The server part never sees a credential.
 
-The package ships a precompiled `dist/tui.js`: OpenCode does not apply the Solid transform to plugins installed
+The package ships a precompiled `dist/`: OpenCode does not apply the Solid transform to plugins installed
 under `node_modules` ([anomalyco/opencode#39986](https://github.com/anomalyco/opencode/issues/39986)).
 
 ## Development

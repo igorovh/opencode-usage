@@ -24,6 +24,7 @@ import { queryClaude, setClaudeUserAgent } from "./sources/claude";
 import { queryCodex } from "./sources/codex";
 import { queryGlm } from "./sources/glm";
 import { queryOpencodeGo } from "./sources/opencode-go";
+import { UsageRpc } from "./rpc";
 import type {
   ClaudeAccountUsage,
   ProviderId,
@@ -421,15 +422,28 @@ export default Plugin.define({
       }
     });
 
+    // The server part answers the agent's usage_check tool; without it the calls fail quietly.
+    const api = context.client.rpc(UsageRpc);
+    const report = () =>
+      api
+        .report({
+          providers: JSON.parse(
+            JSON.stringify(Object.fromEntries(PROVIDER_IDS.filter(enabled).map((id) => [id, snapOf(state, id)]))),
+          ),
+        })
+        .catch(() => {});
+
     let inFlight: Promise<void> | undefined;
     let claudeRampMs = CLAUDE_BASE_INTERVAL_MS;
     // A refresh requested while one runs waits for it instead of returning stale data.
     const refresh = (opts?: { force?: boolean }): Promise<void> => {
       inFlight ??= runRefresh(opts).finally(() => {
         inFlight = undefined;
+        void report();
       });
       return inFlight;
     };
+    const stopRefreshRequests = api.events.on("refresh", () => void refresh());
     const runRefresh = async (opts?: { force?: boolean }): Promise<void> => {
       await Promise.all(
         PROVIDER_IDS.filter(enabled).map(async (id) => {
@@ -590,6 +604,7 @@ export default Plugin.define({
       clearInterval(timer);
       clearTimeout(initialTimer);
       stopExecutionListener();
+      stopRefreshRequests();
       setCredentialLister(undefined);
       for (const unregister of unregisterSlots) unregister();
     };

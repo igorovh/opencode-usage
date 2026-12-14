@@ -16,8 +16,9 @@
     "url": "git+https://github.com/igorovh/opencode-usage.git"
   },
   "keywords": ["opencode", "opencode-plugin", "tui", "usage", "quota", "rate-limit", "claude", "codex", "glm"],
-  "files": ["dist", "src", "tui.ts", "README.md", "LICENSE"],
+  "files": ["dist", "src", "index.ts", "tui.ts", "README.md", "LICENSE"],
   "exports": {
+    ".": "./dist/index.js",
     "./tui": "./dist/tui.js"
   },
   "scripts": {
