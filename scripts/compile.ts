@@ -1,5 +1,5 @@
 /**
- * Precompiles src/tui.tsx to dist/tui.js with the Solid transform.
+ * Precompiles src/index.ts and src/tui.tsx to dist/ with the Solid transform.
  * The host skips that transform for files under node_modules (anomalyco/opencode#39986),
  * so plugins installed from GitHub must ship compiled JS. Run: bun run compile
  */
@@ -15,7 +15,7 @@ const outdir = join(root, "dist");
 
 await rm(outdir, { recursive: true, force: true });
 const result = await Bun.build({
-  entrypoints: [join(root, "src", "tui.tsx")],
+  entrypoints: [join(root, "src", "index.ts"), join(root, "src", "tui.tsx")],
   outdir,
   target: "bun",
   format: "esm",

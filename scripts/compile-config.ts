@@ -2,6 +2,7 @@
 export const HOST_MODULES: readonly string[] = [
   "@opencode/plugin",
   "@opencode/plugin/tui",
+  "@opencode/plugin/rpc",
   "effect",
   "@opentui/core",
   "@opentui/solid",
