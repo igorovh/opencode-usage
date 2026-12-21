@@ -398,7 +398,7 @@ function writeUsageLog(line) {
 }
 
 // src/sources/antigravity.ts
-import { existsSync as existsSync2 } from "fs";
+import { existsSync as existsSync2, statSync, utimesSync, writeFileSync } from "fs";
 import { homedir as homedir2 } from "os";
 import { join as join3 } from "path";
 
@@ -545,8 +545,8 @@ function resolveAgyPath() {
   ];
   return candidates.find((path) => !!path && existsSync2(path));
 }
-async function runAgyUsage(path) {
-  const child = Bun.spawn([path, "usage", "--json"], {
+async function runAgy(path, args) {
+  const child = Bun.spawn([path, ...args], {
     stdin: "ignore",
     stdout: "pipe",
     stderr: "ignore",
@@ -560,12 +560,42 @@ async function runAgyUsage(path) {
     clearTimeout(timer);
   }
 }
+var AGY_SELF_UPDATE_MS = 24 * 60 * 60000;
+function agyUpdateDue(lastStatusMs, now) {
+  return lastStatusMs === undefined || now - lastStatusMs >= AGY_SELF_UPDATE_MS;
+}
+async function avoidAgyUpdaterWindow(path) {
+  if (process.platform !== "win32")
+    return;
+  const dir = join3(homedir2(), ".gemini", "antigravity-cli");
+  if (!existsSync2(dir))
+    return;
+  let lastStatusMs;
+  try {
+    lastStatusMs = statSync(join3(dir, "updater", "update_status.json")).mtimeMs;
+  } catch {
+    lastStatusMs = undefined;
+  }
+  if (agyUpdateDue(lastStatusMs, Date.now()))
+    await runAgy(path, ["update"]).catch(() => {
+      return;
+    });
+  const lastCheck = join3(dir, "last_check.timestamp");
+  try {
+    const now = new Date;
+    if (existsSync2(lastCheck))
+      utimesSync(lastCheck, now, now);
+    else
+      writeFileSync(lastCheck, "");
+  } catch {}
+}
 async function queryAntigravity() {
   const path = resolveAgyPath();
   if (!path)
     return missingResult("Antigravity CLI (agy) not found - install it or set agyPath.");
   try {
-    const { code, stdout } = await runAgyUsage(path);
+    await avoidAgyUpdaterWindow(path);
+    const { code, stdout } = await runAgy(path, ["usage", "--json"]);
     let data;
     try {
       data = JSON.parse(stdout);
