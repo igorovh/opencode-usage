@@ -129,7 +129,9 @@ sends each token only to its own provider:
 | OpenCode Go | `opencode.ai/zen/go/v1/usage` |
 
 Antigravity is read by running `agy usage --json`, at most every 2 minutes unless you run `/usage`. The plugin
-never reads agy's login and calls no Google endpoint itself.
+never reads agy's login and calls no Google endpoint itself. On Windows agy's background updater opens a
+terminal window for a moment, so the plugin marks agy's update check as done before each run and runs a hidden
+`agy update` itself once a day instead.
 
 None of these endpoints are documented, so they can change without notice. The Claude endpoint throttles
 unknown clients, which is why the default user agent looks like Claude Code.

@@ -4,7 +4,7 @@
  * internal API from here. Each quota group (Gemini, Claude and GPT) becomes one row block.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { clampPct } from "./http";
@@ -90,8 +90,8 @@ export function resolveAgyPath(): string | undefined {
   return candidates.find((path): path is string => !!path && existsSync(path));
 }
 
-async function runAgyUsage(path: string): Promise<{ code: number; stdout: string }> {
-  const child = Bun.spawn([path, "usage", "--json"], {
+async function runAgy(path: string, args: string[]): Promise<{ code: number; stdout: string }> {
+  const child = Bun.spawn([path, ...args], {
     stdin: "ignore",
     stdout: "pipe",
     stderr: "ignore",
@@ -106,12 +106,46 @@ async function runAgyUsage(path: string): Promise<{ code: number; stdout: string
   }
 }
 
+const AGY_SELF_UPDATE_MS = 24 * 60 * 60_000;
+
+/** True when agy has not checked for updates for a day, judged by its update_status.json mtime. */
+export function agyUpdateDue(lastStatusMs: number | undefined, now: number): boolean {
+  return lastStatusMs === undefined || now - lastStatusMs >= AGY_SELF_UPDATE_MS;
+}
+
+/**
+ * On Windows agy starts its background updater in a new console, which flashes a terminal window
+ * even with windowsHide. agy skips that updater for 15 minutes after last_check.timestamp changes.
+ */
+async function avoidAgyUpdaterWindow(path: string): Promise<void> {
+  if (process.platform !== "win32") return;
+  const dir = join(homedir(), ".gemini", "antigravity-cli");
+  if (!existsSync(dir)) return;
+  let lastStatusMs: number | undefined;
+  try {
+    lastStatusMs = statSync(join(dir, "updater", "update_status.json")).mtimeMs;
+  } catch {
+    lastStatusMs = undefined;
+  }
+  // `agy update` runs in the foreground, so its console stays hidden.
+  if (agyUpdateDue(lastStatusMs, Date.now())) await runAgy(path, ["update"]).catch(() => undefined);
+  const lastCheck = join(dir, "last_check.timestamp");
+  try {
+    const now = new Date();
+    if (existsSync(lastCheck)) utimesSync(lastCheck, now, now);
+    else writeFileSync(lastCheck, "");
+  } catch {
+    // Not fatal: at worst agy's own check runs and the window flashes once.
+  }
+}
+
 export async function queryAntigravity(): Promise<QuotaResult> {
   const path = resolveAgyPath();
   if (!path) return missingResult("Antigravity CLI (agy) not found - install it or set agyPath.");
 
   try {
-    const { code, stdout } = await runAgyUsage(path);
+    await avoidAgyUpdaterWindow(path);
+    const { code, stdout } = await runAgy(path, ["usage", "--json"]);
     let data: AgyUsageResponse;
     try {
       data = JSON.parse(stdout) as AgyUsageResponse;
