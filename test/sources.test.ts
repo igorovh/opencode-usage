@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseGroups as parseAgy } from "../src/sources/antigravity";
+import { agyUpdateDue, parseGroups as parseAgy } from "../src/sources/antigravity";
 import { maskEmail, parseWindows as parseClaude } from "../src/sources/claude";
 import { parseWindows as parseCodex } from "../src/sources/codex";
 import { parseWindows as parseGlm } from "../src/sources/glm";
@@ -101,6 +101,13 @@ describe("Antigravity", () => {
 
   test("returns no groups when the output has none", () => {
     expect(parseAgy({ status: "SUCCESS" })).toEqual([]);
+  });
+
+  test("runs `agy update` itself once a day, or when agy never checked", () => {
+    const day = 24 * 60 * 60_000;
+    expect(agyUpdateDue(undefined, day)).toBe(true);
+    expect(agyUpdateDue(0, day)).toBe(true);
+    expect(agyUpdateDue(1, day)).toBe(false);
   });
 });
 
