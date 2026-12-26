@@ -1,7 +1,8 @@
 # tidy (https://github.com/igorovh/tidy) triages issues, proposes fixes and reviews pull requests here.
 review:
   # Run on the pull request's code in a container without secrets; the reviewer reads the output.
-  checks: ["bun install --frozen-lockfile", "bun run typecheck", "bun run compile", "bun test"]
+  # The inner list runs at the same time; its commands only read dist/, so compile runs first.
+  checks: ["bun install --frozen-lockfile", "bun run compile", ["bun run typecheck", "bun test"]]
 
   # A GIF of the real OpenCode TUI, before and after the change, attached to the review.
   extras:
@@ -14,18 +15,16 @@ review:
         and the "Refresh usage" command (ctrl+p) shows them. Every step prints the screen, so check that the
         change shows before you record. Then call rec-start, the steps that show the change with expect or
         expect-not after each action, and rec-stop.
-      image: node:22-bookworm
+      # Built by igorovh/opencode-tui-recorder: ffmpeg, ttyd, bun, jq and Chromium.
+      image: ghcr.io/igorovh/opencode-tui-recorder:1
       # Before runs this pull request's recorder and steps with the base branch's plugin from /base.
       before: pr-tools
       setup: |
-        apt-get update -qq && apt-get install -y -qq ffmpeg jq > /dev/null
-        curl -fsSL -o /usr/local/bin/ttyd https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64
-        chmod +x /usr/local/bin/ttyd
-        npm install --global --loglevel=error bun "@opencode/cli@$(jq -r '.devDependencies["@opencode/plugin"]' package.json)" > /dev/null
+        install-opencode "$(jq -r '.devDependencies["@opencode/plugin"]' package.json)"
         bun install --frozen-lockfile > /dev/null
         if [ -n "$TIDY_BASE" ]; then (cd "$TIDY_BASE" && bun install --frozen-lockfile > /dev/null); fi
-        # Steps run as an unprivileged user, so Chromium goes where everyone can read it.
-        PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright bunx playwright install --with-deps chromium > /dev/null
+        # Downloads nothing when this repository's Playwright uses the image's Chromium.
+        bunx playwright install --only-shell chromium > /dev/null
       interactive:
         start: ["./node_modules/.bin/opencode-tui-recorder", "tui", "serve"]
         steps:
