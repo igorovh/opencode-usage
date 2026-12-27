@@ -151,7 +151,7 @@ var UsageRpc = Rpc.define({
 var FRESH_MS = 60000;
 var REFRESH_WAIT_MS = 8000;
 var REFRESH_POLL_MS = 250;
-var src_default = Plugin.define({
+var index_default = Plugin.define({
   id: "usage",
   async setup(ctx) {
     const read = () => ctx.storage.get("report").catch(() => {
@@ -197,5 +197,5 @@ var src_default = Plugin.define({
   }
 });
 export {
-  src_default as default
+  index_default as default
 };
