@@ -50,13 +50,13 @@
     }
   },
   "devDependencies": {
-    "@opencode/plugin": "2.2.5",
-    "@opencode/theme": "2.2.5",
-    "@opentui/core": "0.8.2",
-    "@opentui/solid": "0.8.2",
+    "@opencode/plugin": "2.7.0",
+    "@opencode/theme": "2.7.0",
+    "@opentui/core": "0.9.19",
+    "@opentui/solid": "0.9.19",
     "@types/bun": "1.4.4",
     "opencode-tui-recorder": "github:igorovh/opencode-tui-recorder#v0.1.0",
-    "solid-js": "1.9.18",
+    "solid-js": "1.9.21",
     "typescript": "5.9.3"
   }
 }
