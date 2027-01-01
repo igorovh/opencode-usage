@@ -56,7 +56,7 @@
     "@opentui/solid": "0.8.2",
     "@types/bun": "1.4.4",
     "opencode-tui-recorder": "github:igorovh/opencode-tui-recorder#v0.1.0",
-    "solid-js": "1.9.18",
+    "solid-js": "2.0.6",
     "typescript": "5.9.3"
   }
 }
